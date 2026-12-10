@@ -1,0 +1,1 @@
+ALTER TABLE monitors ADD COLUMN type TEXT NOT NULL DEFAULT 'http';

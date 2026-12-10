@@ -1,22 +1,32 @@
-# PingLantern
+<p align="center">
+  <img src="assets/logo.svg" alt="PingLantern" width="84" />
+</p>
 
-Lightweight, self-hosted **uptime & SSL certificate monitor** with a public **Status Page**, multi-channel alerting (**Discord, Telegram, Resend, HMAC Webhooks**), **Prometheus/Grafana** observability, and automated **SQLite -> S3/Cloudflare R2** snapshots — packaged as a **single Go binary** with an embedded React UI.
+<h1 align="center">PingLantern</h1>
+
+Lightweight, self-hosted **uptime, IP (TCP/ICMP) & SSL certificate monitor** with a public **Status Page**, multi-channel alerting (**Discord, Telegram, Resend, HMAC Webhooks**), **Prometheus/Grafana** observability, and automated **SQLite -> S3/Cloudflare R2** snapshots — packaged as a **single Go binary** with an embedded React UI.
 
 ## Architecture
 
 ```mermaid
-flowchart LR
-    user["Public Visitors & Admin"] --> server["PingLantern (Single Go Binary)<br/>HTTP API + Embedded React SPA"]
-    server --> db[("SQLite (WAL)")]
-    scheduler["Concurrent Probe Scheduler<br/>HTTP(S) + DNS/TLS/TTFB + x509"] --> targets["Monitored Sites & APIs"]
-    scheduler --> db
-    scheduler --> alerts["Alert Dispatcher"]
-    alerts --> discord["Discord Webhooks"]
-    alerts --> telegram["Telegram Bot API"]
-    alerts --> resend["Resend Email API"]
-    alerts --> webhook["HMAC-SHA256 Webhooks"]
-    backup["Snapshot Worker<br/>VACUUM INTO + gzip"] --> r2[("Cloudflare R2 / AWS S3")]
-    prom["Prometheus + Grafana<br/>(--profile observability)"] --> server
+flowchart TD
+    user["Visitors & Admin"] --> server["PingLantern Binary"]
+    prom["Prometheus & Grafana"] --> server
+
+    subgraph Core["Single Go Binary"]
+        server --> db[("SQLite WAL")]
+        scheduler["Probe Scheduler"] --> db
+        backup["Snapshot Worker"] --> db
+        scheduler --> alerts["Alert Dispatcher"]
+    end
+
+    scheduler --> targets["HTTP(S), TCP & IP Targets"]
+    backup --> r2[("Cloudflare R2 / S3")]
+
+    alerts --> discord["Discord"]
+    alerts --> telegram["Telegram"]
+    alerts --> resend["Resend Email"]
+    alerts --> webhook["HMAC Webhook"]
 ```
 
 ## Key Features
@@ -62,8 +72,10 @@ PINGLANTERN_ADMIN_PASSWORD=dev PINGLANTERN_ALLOW_PRIVATE_IPS=true ./bin/pinglant
 # Start server (default)
 pinglantern serve
 
-# Run an ad-hoc HTTP(S) + SSL probe and print JSON metrics
+# Run an ad-hoc HTTP(S), TCP (IP:Port), or ICMP Ping (IP) probe
 pinglantern check https://example.com
+pinglantern check 1.1.1.1:443
+pinglantern check 1.1.1.1
 
 # Trigger an immediate SQLite VACUUM INTO snapshot to S3/R2
 pinglantern backup

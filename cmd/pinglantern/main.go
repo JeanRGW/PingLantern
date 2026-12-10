@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -122,14 +124,31 @@ func runServe() error {
 	}
 }
 
-func runCheckCLI(targetURL string) error {
+func runCheckCLI(target string) error {
+	mType := store.MonitorTypeHTTP
+	switch {
+	case strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://"):
+		mType = store.MonitorTypeHTTP
+	case strings.HasPrefix(target, "tcp://"):
+		mType = store.MonitorTypeTCP
+	case strings.HasPrefix(target, "ping://") || strings.HasPrefix(target, "icmp://"):
+		mType = store.MonitorTypePing
+	default:
+		if _, _, err := net.SplitHostPort(target); err == nil {
+			mType = store.MonitorTypeTCP
+		} else {
+			mType = store.MonitorTypePing
+		}
+	}
+
 	prober := checker.NewProber(true)
 	res := prober.Probe(context.Background(), store.Monitor{
-		URL:             targetURL,
+		Type:            mType,
+		URL:             target,
 		Method:          http.MethodGet,
 		TimeoutSeconds:  10,
 		ExpectedStatus:  200,
-		CheckSSL:        true,
+		CheckSSL:        mType == store.MonitorTypeHTTP,
 		FollowRedirects: true,
 	})
 	enc := json.NewEncoder(os.Stdout)

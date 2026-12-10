@@ -7,9 +7,12 @@ export interface HeartbeatBar {
   status: 'up' | 'degraded' | 'down' | 'empty';
 }
 
+export type MonitorType = 'http' | 'tcp' | 'ping';
+
 export interface PublicMonitor {
   id: string;
   name: string;
+  type: MonitorType;
   group_name: string;
   current_status: 'up' | 'down' | 'unknown';
   last_latency_ms: number;
@@ -42,6 +45,7 @@ export interface PublicStatusResponse {
 export interface Monitor {
   id: string;
   name: string;
+  type: MonitorType;
   url: string;
   method: string;
   interval_seconds: number;

@@ -29,12 +29,13 @@ func (s *Server) handleCreateMonitor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Name = strings.TrimSpace(req.Name)
+	req.Type = checker.NormalizeMonitorType(req.Type)
 	req.URL = strings.TrimSpace(req.URL)
 	if req.Name == "" {
 		writeError(w, http.StatusBadRequest, "name is required")
 		return
 	}
-	if err := checker.ValidateTargetURL(req.URL); err != nil {
+	if err := checker.ValidateTarget(req.Type, req.URL); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -56,12 +57,13 @@ func (s *Server) handleUpdateMonitor(w http.ResponseWriter, r *http.Request) {
 	}
 	req.ID = id
 	req.Name = strings.TrimSpace(req.Name)
+	req.Type = checker.NormalizeMonitorType(req.Type)
 	req.URL = strings.TrimSpace(req.URL)
 	if req.Name == "" {
 		writeError(w, http.StatusBadRequest, "name is required")
 		return
 	}
-	if err := checker.ValidateTargetURL(req.URL); err != nil {
+	if err := checker.ValidateTarget(req.Type, req.URL); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}

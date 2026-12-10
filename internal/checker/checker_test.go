@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -52,6 +53,60 @@ func TestProberHTTPAndKeyword(t *testing.T) {
 	})
 	if badKeyword.Up {
 		t.Fatalf("expected DOWN when keyword is missing")
+	}
+}
+
+func TestProberTCPAndTargetValidation(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen tcp: %v", err)
+	}
+	defer ln.Close()
+
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_ = conn.Close()
+		}
+	}()
+
+	// Blocked when AllowPrivateIPs=false
+	strict := NewProber(false)
+	blocked := strict.Probe(context.Background(), store.Monitor{
+		Type:           store.MonitorTypeTCP,
+		URL:            ln.Addr().String(),
+		TimeoutSeconds: 5,
+	})
+	if blocked.Up {
+		t.Fatalf("expected loopback TCP target to be blocked when AllowPrivateIPs=false")
+	}
+
+	// Succeeds when AllowPrivateIPs=true
+	prober := NewProber(true)
+	okRes := prober.Probe(context.Background(), store.Monitor{
+		Type:           store.MonitorTypeTCP,
+		URL:            ln.Addr().String(),
+		TimeoutSeconds: 5,
+	})
+	if !okRes.Up {
+		t.Fatalf("expected TCP probe UP, got error: %s", okRes.ErrorMessage)
+	}
+
+	// Validate IP/host target syntax
+	if err := ValidateTarget(store.MonitorTypeTCP, "1.1.1.1:443"); err != nil {
+		t.Fatalf("expected valid TCP IP:port, got %v", err)
+	}
+	if err := ValidateTarget(store.MonitorTypeTCP, "1.1.1.1"); err == nil {
+		t.Fatalf("expected error for TCP target without port")
+	}
+	if err := ValidateTarget(store.MonitorTypePing, "1.1.1.1"); err != nil {
+		t.Fatalf("expected valid ping IP, got %v", err)
+	}
+	if err := ValidateTarget(store.MonitorTypePing, "1.1.1.1:80"); err == nil {
+		t.Fatalf("expected error for ping target with port")
 	}
 }
 

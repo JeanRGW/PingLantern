@@ -28,6 +28,7 @@
 web/node_modules/
 web/dist/
 !web/dist/.gitkeep
+*.tsbuildinfo
 
 # OS / Editors
 .DS_Store

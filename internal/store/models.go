@@ -6,13 +6,18 @@ const (
 	StatusUp      = "up"
 	StatusDown    = "down"
 	StatusUnknown = "unknown"
+
+	MonitorTypeHTTP = "http"
+	MonitorTypeTCP  = "tcp"
+	MonitorTypePing = "ping"
 )
 
-// Monitor represents a configured HTTP(S)/SSL target.
+// Monitor represents a configured HTTP(S), TCP, or ICMP Ping target.
 type Monitor struct {
 	ID                  string            `json:"id"`
 	Name                string            `json:"name"`
-	URL                 string            `json:"url"`
+	Type                string            `json:"type"` // http | tcp | ping
+	URL                 string            `json:"url"`  // URL, host:port, or IP/host depending on Type
 	Method              string            `json:"method"`
 	IntervalSeconds     int               `json:"interval_seconds"`
 	TimeoutSeconds      int               `json:"timeout_seconds"`
@@ -90,6 +95,7 @@ type HeartbeatBar struct {
 type PublicMonitorStatus struct {
 	ID            string         `json:"id"`
 	Name          string         `json:"name"`
+	Type          string         `json:"type"`
 	GroupName     string         `json:"group_name"`
 	CurrentStatus string         `json:"current_status"`
 	LastLatencyMs int64          `json:"last_latency_ms"`

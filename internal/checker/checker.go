@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
+	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 
@@ -34,7 +36,7 @@ type ProbeResult struct {
 	CheckedAt    time.Time
 }
 
-// Prober performs HTTP(S) and TLS checks.
+// Prober performs HTTP(S), TCP (IP:port), and ICMP Ping (IP/host) checks.
 type Prober struct {
 	AllowPrivateIPs bool
 	UserAgent       string
@@ -48,26 +50,180 @@ func NewProber(allowPrivateIPs bool) *Prober {
 	}
 }
 
-// ValidateTargetURL checks scheme and basic syntax.
-func ValidateTargetURL(raw string) error {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil {
-		return fmt.Errorf("invalid url: %w", err)
+// NormalizeMonitorType normalizes a monitor type, defaulting to http.
+func NormalizeMonitorType(t string) string {
+	switch strings.ToLower(strings.TrimSpace(t)) {
+	case store.MonitorTypeTCP:
+		return store.MonitorTypeTCP
+	case store.MonitorTypePing:
+		return store.MonitorTypePing
+	default:
+		return store.MonitorTypeHTTP
 	}
-	if u.Scheme != "http" && u.Scheme != "https" {
-		return fmt.Errorf("unsupported url scheme %q (only http and https allowed)", u.Scheme)
-	}
-	if u.Hostname() == "" {
-		return errors.New("url hostname is required")
-	}
-	return nil
 }
 
-// Probe executes a single HTTP(S) and optional SSL certificate check against a Monitor.
+// ValidateTargetURL checks an HTTP(S) target URL.
+func ValidateTargetURL(raw string) error {
+	return ValidateTarget(store.MonitorTypeHTTP, raw)
+}
+
+// ValidateTarget validates target syntax for http, tcp (IP:port / host:port), or ping (IP / host).
+func ValidateTarget(monitorType, raw string) error {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return errors.New("target is required")
+	}
+
+	switch NormalizeMonitorType(monitorType) {
+	case store.MonitorTypeHTTP:
+		u, err := url.Parse(raw)
+		if err != nil {
+			return fmt.Errorf("invalid url: %w", err)
+		}
+		if u.Scheme != "http" && u.Scheme != "https" {
+			return fmt.Errorf("unsupported url scheme %q (only http and https allowed)", u.Scheme)
+		}
+		if u.Hostname() == "" {
+			return errors.New("url hostname or IP is required")
+		}
+		return nil
+
+	case store.MonitorTypeTCP:
+		cleaned := strings.TrimPrefix(raw, "tcp://")
+		host, portStr, err := net.SplitHostPort(cleaned)
+		if err != nil {
+			return errors.New("TCP target must be in host:port or ip:port format (e.g. 1.1.1.1:443)")
+		}
+		if strings.TrimSpace(host) == "" {
+			return errors.New("TCP host or IP is required")
+		}
+		port, err := strconv.Atoi(portStr)
+		if err != nil || port < 1 || port > 65535 {
+			return fmt.Errorf("invalid TCP port %q (must be 1-65535)", portStr)
+		}
+		return nil
+
+	case store.MonitorTypePing:
+		cleaned := strings.TrimPrefix(raw, "ping://")
+		cleaned = strings.TrimPrefix(cleaned, "icmp://")
+		if strings.ContainsAny(cleaned, " \t\n\r/\\;|&$`") {
+			return errors.New("ping target must be a bare IP address or hostname (e.g. 1.1.1.1 or example.com)")
+		}
+		if net.ParseIP(cleaned) != nil {
+			return nil
+		}
+		// Reject host:port for bare ping
+		if _, _, err := net.SplitHostPort(cleaned); err == nil {
+			return errors.New("ping target should not include a port (use TCP mode for ip:port)")
+		}
+		return nil
+
+	default:
+		return fmt.Errorf("unsupported monitor type %q", monitorType)
+	}
+}
+
+// Probe executes a single HTTP(S), TCP, or ICMP Ping check against a Monitor.
 func (p *Prober) Probe(ctx context.Context, m store.Monitor) ProbeResult {
+	switch NormalizeMonitorType(m.Type) {
+	case store.MonitorTypeTCP:
+		return p.probeTCP(ctx, m)
+	case store.MonitorTypePing:
+		return p.probePing(ctx, m)
+	default:
+		return p.probeHTTP(ctx, m)
+	}
+}
+
+func (p *Prober) probeTCP(ctx context.Context, m store.Monitor) ProbeResult {
+	res := ProbeResult{CheckedAt: time.Now().UTC()}
+	if err := ValidateTarget(store.MonitorTypeTCP, m.URL); err != nil {
+		res.ErrorMessage = err.Error()
+		return res
+	}
+
+	timeout := time.Duration(m.TimeoutSeconds) * time.Second
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	cleaned := strings.TrimPrefix(strings.TrimSpace(m.URL), "tcp://")
+	host, port, _ := net.SplitHostPort(cleaned)
+
+	dnsStart := time.Now()
+	ip, err := p.resolveSafeIP(probeCtx, host)
+	res.DNSMs = time.Since(dnsStart).Milliseconds()
+	if err != nil {
+		res.ErrorMessage = err.Error()
+		return res
+	}
+
+	start := time.Now()
+	dialer := &net.Dialer{Timeout: timeout}
+	conn, err := dialer.DialContext(probeCtx, "tcp", net.JoinHostPort(ip.String(), port))
+	res.LatencyMs = time.Since(start).Milliseconds()
+	if err != nil {
+		res.ErrorMessage = err.Error()
+		return res
+	}
+	_ = conn.Close()
+	res.Up = true
+	return res
+}
+
+func (p *Prober) probePing(ctx context.Context, m store.Monitor) ProbeResult {
+	res := ProbeResult{CheckedAt: time.Now().UTC()}
+	if err := ValidateTarget(store.MonitorTypePing, m.URL); err != nil {
+		res.ErrorMessage = err.Error()
+		return res
+	}
+
+	timeout := time.Duration(m.TimeoutSeconds) * time.Second
+	if timeout <= 0 {
+		timeout = 5 * time.Second
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, timeout+2*time.Second)
+	defer cancel()
+
+	host := strings.TrimSpace(m.URL)
+	host = strings.TrimPrefix(host, "ping://")
+	host = strings.TrimPrefix(host, "icmp://")
+
+	dnsStart := time.Now()
+	ip, err := p.resolveSafeIP(probeCtx, host)
+	res.DNSMs = time.Since(dnsStart).Milliseconds()
+	if err != nil {
+		res.ErrorMessage = err.Error()
+		return res
+	}
+
+	timeoutSec := max(int(math.Ceil(timeout.Seconds())), 1)
+	start := time.Now()
+	// Pass the resolved IP literal directly (never invokes a shell).
+	cmd := exec.CommandContext(probeCtx, "ping", "-c", "1", "-W", strconv.Itoa(timeoutSec), ip.String())
+	out, err := cmd.CombinedOutput()
+	res.LatencyMs = time.Since(start).Milliseconds()
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
+		if msg == "" {
+			msg = err.Error()
+		} else if lines := strings.Split(msg, "\n"); len(lines) > 0 {
+			msg = strings.TrimSpace(lines[len(lines)-1])
+		}
+		res.ErrorMessage = fmt.Sprintf("icmp ping failed: %s", msg)
+		return res
+	}
+
+	res.Up = true
+	return res
+}
+
+func (p *Prober) probeHTTP(ctx context.Context, m store.Monitor) ProbeResult {
 	res := ProbeResult{CheckedAt: time.Now().UTC()}
 
-	if err := ValidateTargetURL(m.URL); err != nil {
+	if err := ValidateTarget(store.MonitorTypeHTTP, m.URL); err != nil {
 		res.ErrorMessage = err.Error()
 		return res
 	}
@@ -115,19 +271,11 @@ func (p *Prober) Probe(ctx context.Context, m store.Monitor) ProbeResult {
 			if err != nil {
 				return nil, err
 			}
-			ips, err := net.DefaultResolver.LookupIPAddr(dctx, host)
+			ip, err := p.resolveSafeIP(dctx, host)
 			if err != nil {
 				return nil, err
 			}
-			if len(ips) == 0 {
-				return nil, fmt.Errorf("no IP addresses found for %s", host)
-			}
-			for _, ipAddr := range ips {
-				if !p.AllowPrivateIPs && isBlockedIP(ipAddr.IP) {
-					return nil, fmt.Errorf("blocked private/loopback IP %s for host %s", ipAddr.IP.String(), host)
-				}
-			}
-			return dialer.DialContext(dctx, network, net.JoinHostPort(ips[0].IP.String(), port))
+			return dialer.DialContext(dctx, network, net.JoinHostPort(ip.String(), port))
 		},
 	}
 	defer transport.CloseIdleConnections()
@@ -218,6 +366,28 @@ func (p *Prober) Probe(ctx context.Context, m store.Monitor) ProbeResult {
 
 	res.Up = true
 	return res
+}
+
+func (p *Prober) resolveSafeIP(ctx context.Context, host string) (net.IP, error) {
+	if ip := net.ParseIP(host); ip != nil {
+		if !p.AllowPrivateIPs && isBlockedIP(ip) {
+			return nil, fmt.Errorf("blocked private/loopback IP %s", ip.String())
+		}
+		return ip, nil
+	}
+	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	if len(ips) == 0 {
+		return nil, fmt.Errorf("no IP addresses found for %s", host)
+	}
+	for _, ipAddr := range ips {
+		if !p.AllowPrivateIPs && isBlockedIP(ipAddr.IP) {
+			return nil, fmt.Errorf("blocked private/loopback IP %s for host %s", ipAddr.IP.String(), host)
+		}
+	}
+	return ips[0].IP, nil
 }
 
 func isBlockedIP(ip net.IP) bool {

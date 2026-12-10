@@ -18,6 +18,9 @@ func (s *Store) CreateMonitor(ctx context.Context, m Monitor) (Monitor, error) {
 	if m.ID == "" {
 		m.ID = uuid.NewString()
 	}
+	if m.Type == "" {
+		m.Type = MonitorTypeHTTP
+	}
 	if m.Method == "" {
 		m.Method = "GET"
 	}
@@ -54,13 +57,13 @@ func (s *Store) CreateMonitor(ctx context.Context, m Monitor) (Monitor, error) {
 
 	_, err = s.db.ExecContext(ctx, `
 		INSERT INTO monitors (
-			id, name, url, method, interval_seconds, timeout_seconds,
+			id, name, type, url, method, interval_seconds, timeout_seconds,
 			expected_status, keyword, retries, check_ssl, follow_redirects,
 			public, enabled, group_name, headers_json, current_status,
 			created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`,
-		m.ID, m.Name, m.URL, m.Method, m.IntervalSeconds, m.TimeoutSeconds,
+		m.ID, m.Name, m.Type, m.URL, m.Method, m.IntervalSeconds, m.TimeoutSeconds,
 		m.ExpectedStatus, m.Keyword, m.Retries, boolToInt(m.CheckSSL), boolToInt(m.FollowRedirects),
 		boolToInt(m.Public), boolToInt(m.Enabled), m.GroupName, string(headersJSON), m.CurrentStatus,
 		now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano),
@@ -76,6 +79,9 @@ func (s *Store) UpdateMonitor(ctx context.Context, m Monitor) (Monitor, error) {
 	existing, err := s.GetMonitor(ctx, m.ID)
 	if err != nil {
 		return Monitor{}, err
+	}
+	if m.Type == "" {
+		m.Type = existing.Type
 	}
 	if m.Method == "" {
 		m.Method = existing.Method
@@ -103,12 +109,12 @@ func (s *Store) UpdateMonitor(ctx context.Context, m Monitor) (Monitor, error) {
 	now := time.Now().UTC()
 	_, err = s.db.ExecContext(ctx, `
 		UPDATE monitors SET
-			name = ?, url = ?, method = ?, interval_seconds = ?, timeout_seconds = ?,
+			name = ?, type = ?, url = ?, method = ?, interval_seconds = ?, timeout_seconds = ?,
 			expected_status = ?, keyword = ?, retries = ?, check_ssl = ?, follow_redirects = ?,
 			public = ?, enabled = ?, group_name = ?, headers_json = ?, updated_at = ?
 		WHERE id = ?
 	`,
-		m.Name, m.URL, m.Method, m.IntervalSeconds, m.TimeoutSeconds,
+		m.Name, m.Type, m.URL, m.Method, m.IntervalSeconds, m.TimeoutSeconds,
 		m.ExpectedStatus, m.Keyword, m.Retries, boolToInt(m.CheckSSL), boolToInt(m.FollowRedirects),
 		boolToInt(m.Public), boolToInt(m.Enabled), m.GroupName, string(headersJSON),
 		now.Format(time.RFC3339Nano), m.ID,
@@ -224,6 +230,7 @@ func (s *Store) ListPublicStatuses(ctx context.Context) ([]PublicMonitorStatus, 
 		out = append(out, PublicMonitorStatus{
 			ID:            m.ID,
 			Name:          m.Name,
+			Type:          m.Type,
 			GroupName:     m.GroupName,
 			CurrentStatus: m.CurrentStatus,
 			LastLatencyMs: m.LastLatencyMs,
@@ -239,7 +246,7 @@ func (s *Store) ListPublicStatuses(ctx context.Context) ([]PublicMonitorStatus, 
 
 const selectMonitorColumns = `
 SELECT
-	id, name, url, method, interval_seconds, timeout_seconds,
+	id, name, type, url, method, interval_seconds, timeout_seconds,
 	expected_status, keyword, retries, check_ssl, follow_redirects,
 	public, enabled, group_name, headers_json, current_status,
 	consecutive_failures, last_checked_at, last_latency_ms, last_status_code,
@@ -259,7 +266,7 @@ func scanMonitor(row scannable) (Monitor, error) {
 		lastCheckedRaw, sslExpiresRaw, createdRaw, upd sql.NullString
 	)
 	err := row.Scan(
-		&m.ID, &m.Name, &m.URL, &m.Method, &m.IntervalSeconds, &m.TimeoutSeconds,
+		&m.ID, &m.Name, &m.Type, &m.URL, &m.Method, &m.IntervalSeconds, &m.TimeoutSeconds,
 		&m.ExpectedStatus, &m.Keyword, &m.Retries, &checkSSL, &followRedirects,
 		&public, &enabled, &m.GroupName, &headersRaw, &m.CurrentStatus,
 		&m.ConsecutiveFailures, &lastCheckedRaw, &m.LastLatencyMs, &m.LastStatusCode,
