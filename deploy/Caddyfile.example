@@ -1,0 +1,14 @@
+# Example Caddy virtual host for deploying PingLantern on an existing VPS
+# alongside other services behind a single reverse proxy.
+
+status.rgw.app {
+    encode zstd gzip
+
+    # Optional: block public access to /metrics (keep internal/localhost only)
+    @metrics path /metrics
+    respond @metrics 403
+
+    reverse_proxy 127.0.0.1:8080 {
+        header_up X-Forwarded-Proto {scheme}
+    }
+}

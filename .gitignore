@@ -1,0 +1,35 @@
+# Binaries & build outputs
+/pinglantern
+/bin/
+/dist/
+*.exe
+*.out
+*.test
+
+# SQLite databases
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+/data/
+
+# Environment & secrets
+.env
+.env.local
+*.tfvars
+!terraform.tfvars.example
+.terraform/
+*.tfstate
+*.tfstate.*
+
+# Frontend
+web/node_modules/
+web/dist/
+!web/dist/.gitkeep
+
+# OS / Editors
+.DS_Store
+.vscode/
+.idea/

@@ -1,0 +1,69 @@
+services:
+  pinglantern:
+    build: .
+    image: ghcr.io/jeanrgw/pinglantern:latest
+    container_name: pinglantern
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PINGLANTERN_ADDR: ":8080"
+      PINGLANTERN_DB_PATH: "/data/pinglantern.db"
+      PINGLANTERN_ADMIN_PASSWORD: "${PINGLANTERN_ADMIN_PASSWORD:-change-me-in-production}"
+      PINGLANTERN_PUBLIC_TITLE: "${PINGLANTERN_PUBLIC_TITLE:-PingLantern Status}"
+      PINGLANTERN_ALLOW_PRIVATE_IPS: "${PINGLANTERN_ALLOW_PRIVATE_IPS:-false}"
+    ports:
+      - "127.0.0.1:${HOST_PORT:-8080}:8080"
+    volumes:
+      - pinglantern-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/readyz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  prometheus:
+    profiles: ["observability"]
+    image: prom/prometheus:v3.2.1
+    container_name: pinglantern-prometheus
+    restart: unless-stopped
+    volumes:
+      - ./deploy/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    depends_on:
+      - pinglantern
+
+  grafana:
+    profiles: ["observability"]
+    image: grafana/grafana:11.5.2
+    container_name: pinglantern-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: "${GRAFANA_USER:-admin}"
+      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_PASSWORD:-admin}"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./deploy/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3001:3000"
+    depends_on:
+      - prometheus
+
+volumes:
+  pinglantern-data:
+  prometheus-data:
+  grafana-data:

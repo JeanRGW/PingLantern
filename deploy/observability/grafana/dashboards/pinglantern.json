@@ -1,0 +1,94 @@
+{
+  "title": "PingLantern Overview",
+  "uid": "pinglantern-overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-6h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Monitors Up",
+      "type": "stat",
+      "gridPos": { "h": 5, "w": 6, "x": 0, "y": 0 },
+      "targets": [
+        { "expr": "sum(pinglantern_monitor_up == 1) or vector(0)", "legendFormat": "Up" }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Monitors Down",
+      "type": "stat",
+      "gridPos": { "h": 5, "w": 6, "x": 6, "y": 0 },
+      "targets": [
+        { "expr": "sum(pinglantern_monitor_up == 0) or vector(0)", "legendFormat": "Down" }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Lowest SSL Days Remaining",
+      "type": "stat",
+      "gridPos": { "h": 5, "w": 6, "x": 12, "y": 0 },
+      "targets": [
+        { "expr": "min(pinglantern_ssl_expiry_days)", "legendFormat": "Days" }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Alerts Dispatched (24h)",
+      "type": "stat",
+      "gridPos": { "h": 5, "w": 6, "x": 18, "y": 0 },
+      "targets": [
+        { "expr": "sum(increase(pinglantern_alerts_sent_total[24h])) or vector(0)", "legendFormat": "Alerts" }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Probe Latency p95 (seconds)",
+      "type": "timeseries",
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 5 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(pinglantern_check_duration_seconds_bucket[5m])) by (le, monitor_name))",
+          "legendFormat": "{{monitor_name}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Monitor Availability (1 = Up, 0 = Down)",
+      "type": "timeseries",
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 5 },
+      "targets": [
+        {
+          "expr": "pinglantern_monitor_up",
+          "legendFormat": "{{monitor_name}}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "SSL Certificate Expiry (Days)",
+      "type": "bargauge",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 14 },
+      "targets": [
+        {
+          "expr": "pinglantern_ssl_expiry_days",
+          "legendFormat": "{{monitor_name}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "SQLite Backup Runs",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 14 },
+      "targets": [
+        {
+          "expr": "increase(pinglantern_backup_runs_total[1h])",
+          "legendFormat": "{{result}}"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+cloudflare_api_token  = "replace-with-cf-api-token"
+cloudflare_account_id = "replace-with-cf-account-id"
+cloudflare_zone_id    = "replace-with-cf-zone-id"
+subdomain             = "status"
+existing_vps_ipv4     = "203.0.113.10"
+cloudflare_proxied    = true
+r2_bucket_name        = "pinglantern-backups"
+r2_location           = "ENAM"
+enable_vps            = false
