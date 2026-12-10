@@ -72,12 +72,15 @@ func (s *Server) registerRoutes() {
 	if s.metrics != nil {
 		promHandler := promhttp.HandlerFor(s.metrics.Registry, promhttp.HandlerOpts{})
 		s.mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
-			if s.cfg.MetricsToken != "" {
-				auth := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
-				if !constantTimeEquals(auth, s.cfg.MetricsToken) {
-					writeError(w, http.StatusUnauthorized, "unauthorized")
-					return
-				}
+			// Fail closed: metrics include private monitor names, so require a token.
+			if s.cfg.MetricsToken == "" {
+				writeError(w, http.StatusNotFound, "metrics disabled: set PINGLANTERN_METRICS_TOKEN")
+				return
+			}
+			auth := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+			if !constantTimeEquals(auth, s.cfg.MetricsToken) {
+				writeError(w, http.StatusUnauthorized, "unauthorized")
+				return
 			}
 			promHandler.ServeHTTP(w, r)
 		})

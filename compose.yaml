@@ -13,6 +13,9 @@ services:
       PINGLANTERN_ADMIN_PASSWORD: "${PINGLANTERN_ADMIN_PASSWORD:?PINGLANTERN_ADMIN_PASSWORD must be set}"
       PINGLANTERN_PUBLIC_TITLE: "${PINGLANTERN_PUBLIC_TITLE:-PingLantern Status}"
       PINGLANTERN_ALLOW_PRIVATE_IPS: "${PINGLANTERN_ALLOW_PRIVATE_IPS:-false}"
+      PINGLANTERN_TRUSTED_PROXIES: "${PINGLANTERN_TRUSTED_PROXIES:-127.0.0.1/32,::1/128,172.29.53.0/24}"
+    networks:
+      - pinglantern-net
     ports:
       - "127.0.0.1:${HOST_PORT:-8080}:8080"
     volumes:
@@ -37,11 +40,22 @@ services:
     image: prom/prometheus:v3.2.1
     container_name: pinglantern-prometheus
     restart: unless-stopped
+    environment:
+      PINGLANTERN_METRICS_TOKEN: "${PINGLANTERN_METRICS_TOKEN:-}"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        [ -n "$$PINGLANTERN_METRICS_TOKEN" ] || { echo "PINGLANTERN_METRICS_TOKEN must be set for observability profile" >&2; exit 1; }
+        printf '%s' "$$PINGLANTERN_METRICS_TOKEN" > /tmp/metrics.token
+        exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus
     volumes:
       - ./deploy/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
     ports:
       - "127.0.0.1:9090:9090"
+    networks:
+      - pinglantern-net
     depends_on:
       - pinglantern
 
@@ -52,16 +66,31 @@ services:
     restart: unless-stopped
     environment:
       GF_SECURITY_ADMIN_USER: "${GRAFANA_USER:-admin}"
-      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_PASSWORD:?GRAFANA_PASSWORD must be set}"
+      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_PASSWORD:-}"
       GF_USERS_ALLOW_SIGN_UP: "false"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        [ -n "$$GF_SECURITY_ADMIN_PASSWORD" ] || { echo "GRAFANA_PASSWORD must be set for observability profile" >&2; exit 1; }
+        exec /run.sh
     volumes:
       - ./deploy/observability/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./deploy/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
     ports:
       - "127.0.0.1:3001:3000"
+    networks:
+      - pinglantern-net
     depends_on:
       - prometheus
+
+networks:
+  pinglantern-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.29.53.0/24
 
 volumes:
   pinglantern-data:

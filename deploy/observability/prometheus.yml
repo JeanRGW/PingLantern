@@ -7,3 +7,6 @@ scrape_configs:
     static_configs:
       - targets: ["pinglantern:8080"]
     metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /tmp/metrics.token

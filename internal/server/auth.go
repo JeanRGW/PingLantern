@@ -52,7 +52,7 @@ func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if s.loginLimiter != nil {
-		if allowed, retryAfter := s.loginLimiter.Allow(clientIP(r)); !allowed {
+		if allowed, retryAfter := s.loginLimiter.Allow(clientIP(r, s.cfg.TrustedProxies)); !allowed {
 			w.Header().Set("Retry-After", strconv.Itoa(int(retryAfter.Seconds())+1))
 			writeError(w, http.StatusTooManyRequests, "too many login attempts, please try again later")
 			return

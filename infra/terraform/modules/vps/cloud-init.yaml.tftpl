@@ -22,10 +22,13 @@ runcmd:
         environment:
           PINGLANTERN_DB_PATH: /data/pinglantern.db
           PINGLANTERN_BACKUP_BUCKET: ${r2_bucket_name}
+          PINGLANTERN_TRUSTED_PROXIES: 127.0.0.1/32,::1/128,172.29.53.0/24
         ports:
           - "127.0.0.1:8080:8080"
         volumes:
           - ./data:/data
+        networks:
+          - pinglantern-net
         read_only: true
         tmpfs:
           - /tmp:rw,noexec,nosuid,size=128m
@@ -33,5 +36,11 @@ runcmd:
           - ALL
         security_opt:
           - no-new-privileges:true
+    networks:
+      pinglantern-net:
+        driver: bridge
+        ipam:
+          config:
+            - subnet: 172.29.53.0/24
     EOF
   - echo "Provisioned /opt/pinglantern for ${subdomain}. Create /opt/pinglantern/.env and run: docker compose up -d"

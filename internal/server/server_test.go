@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -88,12 +89,76 @@ func TestServerAuthAndMonitorCRUD(t *testing.T) {
 		t.Fatalf("unexpected created monitor: %+v", created)
 	}
 
-	// 5. Metrics endpoint returns Prometheus exposition format
+	// 5. Metrics endpoint fails closed without a configured token
 	resp, err = http.Get(ts.URL + "/metrics")
-	if err != nil || resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /metrics failed: %v err=%v", resp, err)
+	if err != nil || resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 on /metrics without token configured, got %v err=%v", resp, err)
 	}
 	resp.Body.Close()
+}
+
+func TestMetricsRequireToken(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+	cfg := config.Config{APIToken: "api", MetricsToken: "metrics-token"}
+	srv := New(cfg, st, nil, nil, metrics.New(), nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	for _, tc := range []struct {
+		token string
+		want  int
+	}{
+		{"", http.StatusUnauthorized},
+		{"wrong", http.StatusUnauthorized},
+		{"metrics-token", http.StatusOK},
+	} {
+		req, _ := http.NewRequest(http.MethodGet, ts.URL+"/metrics", nil)
+		if tc.token != "" {
+			req.Header.Set("Authorization", "Bearer "+tc.token)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil || resp.StatusCode != tc.want {
+			t.Fatalf("token %q: expected %d, got %v err=%v", tc.token, tc.want, resp, err)
+		}
+		resp.Body.Close()
+	}
+}
+
+func TestClientIP(t *testing.T) {
+	_, dockerGW, _ := net.ParseCIDR("172.29.53.1/32")
+	_, lo, _ := net.ParseCIDR("127.0.0.1/32")
+	trusted := []*net.IPNet{lo, dockerGW}
+
+	cases := []struct {
+		name   string
+		remote string
+		xff    string
+		want   string
+	}{
+		{"untrusted peer ignores XFF", "203.0.113.9:1234", "1.2.3.4", "203.0.113.9"},
+		{"docker gateway peer honors XFF", "172.29.53.1:5555", "198.51.100.7", "198.51.100.7"},
+		{"spoofed leftmost entry ignored", "172.29.53.1:5555", "6.6.6.6, 198.51.100.7", "198.51.100.7"},
+		{"trusted hops skipped", "127.0.0.1:1", "198.51.100.7, 172.29.53.1", "198.51.100.7"},
+		{"trusted peer without XFF", "172.29.53.1:5555", "", "172.29.53.1"},
+		{"malformed XFF falls back to peer", "172.29.53.1:5555", "garbage", "172.29.53.1"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodPost, "/api/auth/login", nil)
+			r.RemoteAddr = tc.remote
+			if tc.xff != "" {
+				r.Header.Set("X-Forwarded-For", tc.xff)
+			}
+			if got := clientIP(r, trusted); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
 }
 
 func TestSecurityAuthHardening(t *testing.T) {

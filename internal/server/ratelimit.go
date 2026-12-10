@@ -69,25 +69,42 @@ func pruneOld(times []time.Time, cutoff time.Time) []time.Time {
 	return append([]time.Time(nil), times[idx:]...)
 }
 
-func clientIP(r *http.Request) string {
-	host := r.RemoteAddr
+// clientIP returns the real client IP. X-Forwarded-For is only honored when the
+// direct peer is a trusted proxy; the header is then walked right-to-left and the
+// first entry that is not itself a trusted proxy wins (so clients cannot spoof it
+// by prepending fake entries).
+func clientIP(r *http.Request, trusted []*net.IPNet) string {
+	peer := r.RemoteAddr
 	if h, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-		host = h
+		peer = h
 	}
-	// Honor proxy headers only when the immediate peer is loopback (e.g. Caddy/Nginx on the same VPS).
-	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
-		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-			if first, _, ok := strings.Cut(xff, ","); ok {
-				if candidate := strings.TrimSpace(first); candidate != "" {
-					return candidate
-				}
-			} else {
-				return xff
-			}
+	peerIP := net.ParseIP(peer)
+	if peerIP == nil || !ipInNets(peerIP, trusted) {
+		return peer
+	}
+
+	var entries []string
+	for _, v := range r.Header.Values("X-Forwarded-For") {
+		entries = append(entries, strings.Split(v, ",")...)
+	}
+	for i := len(entries) - 1; i >= 0; i-- {
+		ip := net.ParseIP(strings.TrimSpace(entries[i]))
+		if ip == nil {
+			// Malformed entry: stop trusting anything further left.
+			break
 		}
-		if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
-			return xri
+		if !ipInNets(ip, trusted) {
+			return ip.String()
 		}
 	}
-	return host
+	return peer
+}
+
+func ipInNets(ip net.IP, nets []*net.IPNet) bool {
+	for _, n := range nets {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }

@@ -3,6 +3,7 @@ package config
 import (
 	"crypto/rand"
 	"fmt"
+	"net"
 	"os"
 	"slices"
 	"strconv"
@@ -24,6 +25,7 @@ type Config struct {
 	SSLAlertDays    []int
 	AllowPrivateIPs bool
 	MetricsToken    string
+	TrustedProxies  []*net.IPNet
 	Backup          BackupConfig
 }
 
@@ -81,6 +83,12 @@ func Load() (Config, error) {
 	}
 
 	slices.SortFunc(cfg.SSLAlertDays, func(a, b int) int { return b - a })
+
+	trusted, err := parseCIDRList(envString("PINGLANTERN_TRUSTED_PROXIES", "127.0.0.1/32,::1/128"))
+	if err != nil {
+		return Config{}, fmt.Errorf("PINGLANTERN_TRUSTED_PROXIES: %w", err)
+	}
+	cfg.TrustedProxies = trusted
 
 	sessionRaw := strings.TrimSpace(os.Getenv("PINGLANTERN_SESSION_SECRET"))
 	if sessionRaw == "" {
@@ -170,4 +178,32 @@ func envIntSlice(key string, fallback []int) []int {
 		return fallback
 	}
 	return out
+}
+
+// parseCIDRList parses a comma-separated list of CIDRs or bare IPs.
+func parseCIDRList(raw string) ([]*net.IPNet, error) {
+	out := make([]*net.IPNet, 0)
+	for _, part := range strings.Split(raw, ",") {
+		p := strings.TrimSpace(part)
+		if p == "" {
+			continue
+		}
+		if !strings.Contains(p, "/") {
+			ip := net.ParseIP(p)
+			if ip == nil {
+				return nil, fmt.Errorf("invalid IP or CIDR %q", p)
+			}
+			if ip.To4() != nil {
+				p += "/32"
+			} else {
+				p += "/128"
+			}
+		}
+		_, n, err := net.ParseCIDR(p)
+		if err != nil {
+			return nil, fmt.Errorf("invalid IP or CIDR %q", p)
+		}
+		out = append(out, n)
+	}
+	return out, nil
 }

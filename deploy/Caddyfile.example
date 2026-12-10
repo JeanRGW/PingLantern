@@ -1,10 +1,15 @@
 # Example Caddy virtual host for deploying PingLantern on an existing VPS
 # alongside other services behind a single reverse proxy.
+#
+# Note: If your domain is proxied through Cloudflare (orange cloud), configure
+# global `servers { trusted_proxies static <cloudflare-ips> }` in your Caddyfile
+# so Caddy forwards the real visitor IP in X-Forwarded-For instead of the
+# Cloudflare edge IP (otherwise login rate-limit buckets are shared per edge IP).
 
 status.rgw.app {
     encode zstd gzip
 
-    # Optional: block public access to /metrics (keep internal/localhost only)
+    # Defense-in-depth: block public access to /metrics (in addition to PINGLANTERN_METRICS_TOKEN)
     @metrics path /metrics
     respond @metrics 403
 
