@@ -10,18 +10,19 @@ Lightweight, self-hosted **uptime, IP (TCP/ICMP) & SSL certificate monitor** wit
 
 ```mermaid
 flowchart TD
-    user["Visitors & Admin"] --> server["PingLantern Binary"]
-    prom["Prometheus & Grafana"] --> server
+    user["Web UI & Admin"] --> server["HTTP API & UI"]
+    grafana["Grafana"] --> prom["Prometheus"]
+    prom --> server
 
-    subgraph Core["Single Go Binary"]
+    subgraph Core["PingLantern (Single Go Binary)"]
         server --> db[("SQLite WAL")]
-        scheduler["Probe Scheduler"] --> db
-        backup["Snapshot Worker"] --> db
-        scheduler --> alerts["Alert Dispatcher"]
+        scheduler["Probe Worker"] --> db
+        backup["Backup Worker"] --> db
+        scheduler --> alerts["Alert Engine"]
     end
 
-    scheduler --> targets["HTTP(S), TCP & IP Targets"]
-    backup --> r2[("Cloudflare R2 / S3")]
+    scheduler --> targets["Sites & IPs"]
+    backup --> r2[("R2 / S3")]
 
     alerts --> discord["Discord"]
     alerts --> telegram["Telegram"]
