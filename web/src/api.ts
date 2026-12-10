@@ -141,6 +141,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  updateChannel: (id: string, payload: Partial<NotificationChannel>) =>
+    request<NotificationChannel>(`/api/admin/channels/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
   deleteChannel: (id: string) =>
     request<void>(`/api/admin/channels/${id}`, { method: 'DELETE' }),
   testChannel: (id: string) =>

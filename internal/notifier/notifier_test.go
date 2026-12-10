@@ -52,7 +52,7 @@ func TestAllSenders(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	d := NewDispatcher(st, metrics.New(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	d := NewDispatcher(st, metrics.New(), slog.New(slog.NewTextHandler(io.Discard, nil)), true)
 	ev := Event{
 		Type:        EventMonitorDown,
 		MonitorID:   "m1",

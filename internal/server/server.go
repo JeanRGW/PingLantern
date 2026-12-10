@@ -28,8 +28,9 @@ type Server struct {
 	metrics    *metrics.Metrics
 	backup     *backup.Manager
 	logger     *slog.Logger
-	webFS      fs.FS
-	mux        *http.ServeMux
+	webFS        fs.FS
+	mux          *http.ServeMux
+	loginLimiter *ipRateLimiter
 }
 
 // New constructs a configured HTTP Server.
@@ -51,8 +52,9 @@ func New(
 		metrics:    m,
 		backup:     bkp,
 		logger:     logger,
-		webFS:      webFS,
-		mux:        http.NewServeMux(),
+		webFS:        webFS,
+		mux:          http.NewServeMux(),
+		loginLimiter: newIPRateLimiter(5, time.Minute),
 	}
 	s.registerRoutes()
 	return s

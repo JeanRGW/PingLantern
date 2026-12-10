@@ -137,13 +137,50 @@ func (s *Server) handleListIncidents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"incidents": incidents})
 }
 
+var channelSecretKeys = map[string]bool{
+	"webhook_url": true,
+	"bot_token":   true,
+	"api_key":     true,
+	"secret":      true,
+}
+
+func sanitizeChannel(ch store.NotificationChannel) store.NotificationChannel {
+	clean := make(map[string]any, len(ch.Config))
+	for k, v := range ch.Config {
+		if channelSecretKeys[k] {
+			continue
+		}
+		clean[k] = v
+	}
+	ch.Config = clean
+	return ch
+}
+
+func validateChannelInput(req *store.NotificationChannel) string {
+	req.Name = strings.TrimSpace(req.Name)
+	req.Type = strings.ToLower(strings.TrimSpace(req.Type))
+	if req.Name == "" {
+		return "name is required"
+	}
+	switch req.Type {
+	case "discord", "telegram", "resend", "webhook":
+		return ""
+	default:
+		return "type must be discord, telegram, resend, or webhook"
+	}
+}
+
 func (s *Server) handleListChannels(w http.ResponseWriter, r *http.Request) {
 	channels, err := s.store.ListChannels(r.Context(), false)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list channels")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"channels": channels})
+	sanitized := make([]store.NotificationChannel, len(channels))
+	for i, ch := range channels {
+		sanitized[i] = sanitizeChannel(ch)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"channels": sanitized})
 }
 
 func (s *Server) handleCreateChannel(w http.ResponseWriter, r *http.Request) {
@@ -152,16 +189,8 @@ func (s *Server) handleCreateChannel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid json payload")
 		return
 	}
-	req.Name = strings.TrimSpace(req.Name)
-	req.Type = strings.ToLower(strings.TrimSpace(req.Type))
-	if req.Name == "" {
-		writeError(w, http.StatusBadRequest, "name is required")
-		return
-	}
-	switch req.Type {
-	case "discord", "telegram", "resend", "webhook":
-	default:
-		writeError(w, http.StatusBadRequest, "type must be discord, telegram, resend, or webhook")
+	if msg := validateChannelInput(&req); msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
 		return
 	}
 
@@ -170,7 +199,7 @@ func (s *Server) handleCreateChannel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to create channel")
 		return
 	}
-	writeJSON(w, http.StatusCreated, created)
+	writeJSON(w, http.StatusCreated, sanitizeChannel(created))
 }
 
 func (s *Server) handleUpdateChannel(w http.ResponseWriter, r *http.Request) {
@@ -181,8 +210,44 @@ func (s *Server) handleUpdateChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.ID = id
-	req.Name = strings.TrimSpace(req.Name)
-	req.Type = strings.ToLower(strings.TrimSpace(req.Type))
+	if msg := validateChannelInput(&req); msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
+
+	existing, err := s.store.GetChannel(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "channel not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load channel")
+		return
+	}
+
+	if req.Config == nil {
+		req.Config = map[string]any{}
+	}
+	// Preserve existing saved secrets when omitted or left blank on update.
+	if existing.Type == req.Type {
+		for k := range channelSecretKeys {
+			raw, ok := req.Config[k]
+			empty := !ok || raw == nil
+			if !empty {
+				if str, isStr := raw.(string); isStr && strings.TrimSpace(str) == "" {
+					empty = true
+				}
+			}
+			if empty {
+				if prev, hasPrev := existing.Config[k]; hasPrev {
+					req.Config[k] = prev
+				} else {
+					delete(req.Config, k)
+				}
+			}
+		}
+	}
+
 	updated, err := s.store.UpdateChannel(r.Context(), req)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "channel not found")
@@ -192,7 +257,7 @@ func (s *Server) handleUpdateChannel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to update channel")
 		return
 	}
-	writeJSON(w, http.StatusOK, updated)
+	writeJSON(w, http.StatusOK, sanitizeChannel(updated))
 }
 
 func (s *Server) handleDeleteChannel(w http.ResponseWriter, r *http.Request) {

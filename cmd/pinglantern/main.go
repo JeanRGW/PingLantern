@@ -63,6 +63,9 @@ func runServe() error {
 	if err != nil {
 		return err
 	}
+	if err := cfg.ValidateServerAuth(); err != nil {
+		return err
+	}
 	logger := newLogger(cfg.LogLevel)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -76,7 +79,7 @@ func runServe() error {
 
 	m := metrics.New()
 	prober := checker.NewProber(cfg.AllowPrivateIPs)
-	disp := notifier.NewDispatcher(st, m, logger)
+	disp := notifier.NewDispatcher(st, m, logger, cfg.AllowPrivateIPs)
 	sched := checker.NewScheduler(st, prober, disp, m, logger, cfg.MaxConcurrency, cfg.RetentionDays, cfg.SSLAlertDays)
 
 	var bkpMgr *backup.Manager

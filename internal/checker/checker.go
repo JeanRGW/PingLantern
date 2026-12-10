@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/JeanRGW/PingLantern/internal/netutil"
 	"github.com/JeanRGW/PingLantern/internal/store"
 )
 
@@ -369,31 +370,5 @@ func (p *Prober) probeHTTP(ctx context.Context, m store.Monitor) ProbeResult {
 }
 
 func (p *Prober) resolveSafeIP(ctx context.Context, host string) (net.IP, error) {
-	if ip := net.ParseIP(host); ip != nil {
-		if !p.AllowPrivateIPs && isBlockedIP(ip) {
-			return nil, fmt.Errorf("blocked private/loopback IP %s", ip.String())
-		}
-		return ip, nil
-	}
-	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
-	if err != nil {
-		return nil, err
-	}
-	if len(ips) == 0 {
-		return nil, fmt.Errorf("no IP addresses found for %s", host)
-	}
-	for _, ipAddr := range ips {
-		if !p.AllowPrivateIPs && isBlockedIP(ipAddr.IP) {
-			return nil, fmt.Errorf("blocked private/loopback IP %s for host %s", ipAddr.IP.String(), host)
-		}
-	}
-	return ips[0].IP, nil
-}
-
-func isBlockedIP(ip net.IP) bool {
-	return ip.IsLoopback() ||
-		ip.IsPrivate() ||
-		ip.IsLinkLocalUnicast() ||
-		ip.IsLinkLocalMulticast() ||
-		ip.IsUnspecified()
+	return netutil.ResolveSafeIP(ctx, host, p.AllowPrivateIPs)
 }

@@ -1,8 +1,7 @@
 package config
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"crypto/rand"
 	"fmt"
 	"os"
 	"slices"
@@ -83,16 +82,16 @@ func Load() (Config, error) {
 
 	slices.SortFunc(cfg.SSLAlertDays, func(a, b int) int { return b - a })
 
-	sessionRaw := os.Getenv("PINGLANTERN_SESSION_SECRET")
+	sessionRaw := strings.TrimSpace(os.Getenv("PINGLANTERN_SESSION_SECRET"))
 	if sessionRaw == "" {
-		seed := cfg.AdminPassword
-		if seed == "" {
-			seed = "pinglantern-ephemeral-dev-seed"
+		buf := make([]byte, 32)
+		if _, err := rand.Read(buf); err != nil {
+			return Config{}, fmt.Errorf("generate session secret: %w", err)
 		}
-		sum := sha256.Sum256([]byte("pinglantern-session:" + seed))
-		sessionRaw = hex.EncodeToString(sum[:])
+		cfg.SessionSecret = buf
+	} else {
+		cfg.SessionSecret = []byte(sessionRaw)
 	}
-	cfg.SessionSecret = []byte(sessionRaw)
 
 	if cfg.Backup.Enabled {
 		if cfg.Backup.Bucket == "" || cfg.Backup.AccessKeyID == "" || cfg.Backup.SecretAccessKey == "" {
@@ -101,6 +100,14 @@ func Load() (Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// ValidateServerAuth ensures the HTTP server cannot start without admin credentials.
+func (c Config) ValidateServerAuth() error {
+	if c.AdminPassword == "" && c.APIToken == "" {
+		return fmt.Errorf("admin authentication is required: set PINGLANTERN_ADMIN_PASSWORD or PINGLANTERN_API_TOKEN")
+	}
+	return nil
 }
 
 func envString(key, fallback string) string {

@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"time"
 
 	"github.com/JeanRGW/PingLantern/internal/metrics"
+	"github.com/JeanRGW/PingLantern/internal/netutil"
 	"github.com/JeanRGW/PingLantern/internal/store"
 )
 
@@ -45,13 +47,29 @@ type Dispatcher struct {
 	client  *http.Client
 }
 
-// NewDispatcher creates a Dispatcher with a shared HTTP client.
-func NewDispatcher(st *store.Store, m *metrics.Metrics, logger *slog.Logger) *Dispatcher {
+// NewDispatcher creates a Dispatcher with a shared HTTP client enforcing SSRF IP checks.
+func NewDispatcher(st *store.Store, m *metrics.Metrics, logger *slog.Logger, allowPrivateIPs bool) *Dispatcher {
+	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	transport := &http.Transport{
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 10 * time.Second,
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			ip, err := netutil.ResolveSafeIP(ctx, host, allowPrivateIPs)
+			if err != nil {
+				return nil, err
+			}
+			return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+		},
+	}
 	return &Dispatcher{
 		store:   st,
 		metrics: m,
 		logger:  logger,
-		client:  &http.Client{Timeout: 10 * time.Second},
+		client:  &http.Client{Timeout: 10 * time.Second, Transport: transport},
 	}
 }
 

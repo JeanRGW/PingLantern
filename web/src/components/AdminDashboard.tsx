@@ -5,6 +5,8 @@ import {
   Bell,
   BookOpen,
   DatabaseBackup,
+  Eye,
+  EyeOff,
   Globe,
   HelpCircle,
   Info,
@@ -103,10 +105,12 @@ export function AdminDashboard({ onBackPublic }: Props) {
   const [mPublic, setMPublic] = useState(true);
   const [mEnabled, setMEnabled] = useState(true);
 
-  // Channel form state
+  // Channel form state (supports both create and edit; saved secrets are never returned by the server)
+  const [editingChannelId, setEditingChannelId] = useState<string | null>(null);
   const [cName, setCName] = useState('');
   const [cType, setCType] = useState<'discord' | 'telegram' | 'resend' | 'webhook'>('discord');
   const [cConfig, setCConfig] = useState<Record<string, string>>({});
+  const [showChannelSecret, setShowChannelSecret] = useState(false);
 
   const notify = (text: string, kind: 'ok' | 'err' = 'ok') => {
     setToast({ text, kind });
@@ -226,18 +230,40 @@ export function AdminDashboard({ onBackPublic }: Props) {
     }
   };
 
-  const handleCreateChannel = async (e: FormEvent) => {
+  const resetChannelForm = () => {
+    setEditingChannelId(null);
+    setCName('');
+    setCType('discord');
+    setCConfig({});
+    setShowChannelSecret(false);
+  };
+
+  const startEditChannel = (ch: NotificationChannel) => {
+    setEditingChannelId(ch.id);
+    setCName(ch.name);
+    setCType(ch.type);
+    // Server never returns saved secrets; populate only non-secret fields.
+    setCConfig({ ...(ch.config ?? {}) });
+    setShowChannelSecret(false);
+  };
+
+  const handleSaveChannel = async (e: FormEvent) => {
     e.preventDefault();
     try {
-      await api.createChannel({
+      const payload = {
         name: cName,
         type: cType,
         config: cConfig,
         enabled: true,
-      });
-      setCName('');
-      setCConfig({});
-      notify('Notification channel added');
+      };
+      if (editingChannelId) {
+        await api.updateChannel(editingChannelId, payload);
+        notify(`Notification channel "${cName}" updated`);
+      } else {
+        await api.createChannel(payload);
+        notify('Notification channel added');
+      }
+      resetChannelForm();
       await refreshAll();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to save channel', 'err');
@@ -834,10 +860,24 @@ export function AdminDashboard({ onBackPublic }: Props) {
         {tab === 'channels' && (
           <div className="grid gap-6 lg:grid-cols-12">
             <form
-              onSubmit={(e) => void handleCreateChannel(e)}
+              onSubmit={(e) => void handleSaveChannel(e)}
               className="space-y-4 rounded-2xl border border-slate-800/90 bg-slate-900/70 p-5 lg:col-span-5"
             >
-              <h2 className="text-sm font-semibold text-white">Add Notification Channel</h2>
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-white">
+                  {editingChannelId ? 'Edit Notification Channel' : 'Add Notification Channel'}
+                </h2>
+                {editingChannelId && (
+                  <button
+                    type="button"
+                    onClick={resetChannelForm}
+                    className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-white"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    Cancel
+                  </button>
+                )}
+              </div>
 
               <div>
                 <label htmlFor="c-name" className="mb-1 block text-xs font-medium text-slate-300">
@@ -878,14 +918,29 @@ export function AdminDashboard({ onBackPublic }: Props) {
                   <label htmlFor="c-dc" className="mb-1 block text-xs font-medium text-slate-300">
                     Discord Webhook URL
                   </label>
-                  <input
-                    id="c-dc"
-                    required
-                    placeholder="https://discord.com/api/webhooks/..."
-                    value={cConfig.webhook_url ?? ''}
-                    onChange={(e) => setCConfig({ webhook_url: e.target.value })}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:border-amber-400 focus:outline-none"
-                  />
+                  <div className="relative">
+                    <input
+                      id="c-dc"
+                      required={!editingChannelId}
+                      type={showChannelSecret ? 'text' : 'password'}
+                      placeholder={
+                        editingChannelId
+                          ? 'Leave blank to keep saved webhook URL'
+                          : 'https://discord.com/api/webhooks/...'
+                      }
+                      value={cConfig.webhook_url ?? ''}
+                      onChange={(e) => setCConfig({ webhook_url: e.target.value })}
+                      className="w-full rounded-lg border border-slate-700 bg-slate-950 py-2 pl-3 pr-9 font-mono text-xs text-white focus:border-amber-400 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowChannelSecret((v) => !v)}
+                      title={showChannelSecret ? 'Hide secret' : 'Show while typing'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                    >
+                      {showChannelSecret ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                    </button>
+                  </div>
                   <p className="mt-1.5 flex items-start gap-1.5 text-[11px] text-slate-400">
                     <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
                     In Discord: Channel Settings → Integrations → Webhooks → New Webhook → Copy URL.
@@ -899,14 +954,29 @@ export function AdminDashboard({ onBackPublic }: Props) {
                     <label htmlFor="c-tg-token" className="mb-1 block text-xs font-medium text-slate-300">
                       Bot Token
                     </label>
-                    <input
-                      id="c-tg-token"
-                      required
-                      placeholder="123456789:ABCdefGHIjklMNO..."
-                      value={cConfig.bot_token ?? ''}
-                      onChange={(e) => setCConfig({ ...cConfig, bot_token: e.target.value })}
-                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:border-amber-400 focus:outline-none"
-                    />
+                    <div className="relative">
+                      <input
+                        id="c-tg-token"
+                        required={!editingChannelId}
+                        type={showChannelSecret ? 'text' : 'password'}
+                        placeholder={
+                          editingChannelId
+                            ? 'Leave blank to keep saved bot token'
+                            : '123456789:ABCdefGHIjklMNO...'
+                        }
+                        value={cConfig.bot_token ?? ''}
+                        onChange={(e) => setCConfig({ ...cConfig, bot_token: e.target.value })}
+                        className="w-full rounded-lg border border-slate-700 bg-slate-950 py-2 pl-3 pr-9 font-mono text-xs text-white focus:border-amber-400 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowChannelSecret((v) => !v)}
+                        title={showChannelSecret ? 'Hide secret' : 'Show while typing'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                      >
+                        {showChannelSecret ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                      </button>
+                    </div>
                   </div>
                   <div>
                     <label htmlFor="c-tg-chat" className="mb-1 block text-xs font-medium text-slate-300">
@@ -934,15 +1004,25 @@ export function AdminDashboard({ onBackPublic }: Props) {
                     <label htmlFor="c-re-key" className="mb-1 block text-xs font-medium text-slate-300">
                       Resend API Key
                     </label>
-                    <input
-                      id="c-re-key"
-                      required
-                      type="password"
-                      placeholder="re_..."
-                      value={cConfig.api_key ?? ''}
-                      onChange={(e) => setCConfig({ ...cConfig, api_key: e.target.value })}
-                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:border-amber-400 focus:outline-none"
-                    />
+                    <div className="relative">
+                      <input
+                        id="c-re-key"
+                        required={!editingChannelId}
+                        type={showChannelSecret ? 'text' : 'password'}
+                        placeholder={editingChannelId ? 'Leave blank to keep saved API key' : 're_...'}
+                        value={cConfig.api_key ?? ''}
+                        onChange={(e) => setCConfig({ ...cConfig, api_key: e.target.value })}
+                        className="w-full rounded-lg border border-slate-700 bg-slate-950 py-2 pl-3 pr-9 font-mono text-xs text-white focus:border-amber-400 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowChannelSecret((v) => !v)}
+                        title={showChannelSecret ? 'Hide secret' : 'Show while typing'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                      >
+                        {showChannelSecret ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                      </button>
+                    </div>
                   </div>
                   <div>
                     <label htmlFor="c-re-from" className="mb-1 block text-xs font-medium text-slate-300">
@@ -993,14 +1073,28 @@ export function AdminDashboard({ onBackPublic }: Props) {
                     <label htmlFor="c-wh-secret" className="mb-1 block text-xs font-medium text-slate-300">
                       HMAC-SHA256 Signing Secret (optional)
                     </label>
-                    <input
-                      id="c-wh-secret"
-                      type="password"
-                      placeholder="Sent in X-PingLantern-Signature header"
-                      value={cConfig.secret ?? ''}
-                      onChange={(e) => setCConfig({ ...cConfig, secret: e.target.value })}
-                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:border-amber-400 focus:outline-none"
-                    />
+                    <div className="relative">
+                      <input
+                        id="c-wh-secret"
+                        type={showChannelSecret ? 'text' : 'password'}
+                        placeholder={
+                          editingChannelId
+                            ? 'Leave blank to keep saved signing secret'
+                            : 'Sent in X-PingLantern-Signature header'
+                        }
+                        value={cConfig.secret ?? ''}
+                        onChange={(e) => setCConfig({ ...cConfig, secret: e.target.value })}
+                        className="w-full rounded-lg border border-slate-700 bg-slate-950 py-2 pl-3 pr-9 font-mono text-xs text-white focus:border-amber-400 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowChannelSecret((v) => !v)}
+                        title={showChannelSecret ? 'Hide secret' : 'Show while typing'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                      >
+                        {showChannelSecret ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}
@@ -1009,7 +1103,7 @@ export function AdminDashboard({ onBackPublic }: Props) {
                 type="submit"
                 className="w-full rounded-lg bg-amber-500 py-2.5 text-xs font-semibold text-slate-950 shadow-md shadow-amber-500/15 hover:bg-amber-400"
               >
-                Save Channel
+                {editingChannelId ? 'Update Channel' : 'Save Channel'}
               </button>
             </form>
 
@@ -1041,6 +1135,13 @@ export function AdminDashboard({ onBackPublic }: Props) {
                     </div>
                     <div className="flex items-center gap-2">
                       <button
+                        onClick={() => startEditChannel(ch)}
+                        title="Edit channel"
+                        className="rounded-lg border border-slate-700 p-2 text-slate-400 hover:text-amber-300"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
                         onClick={() =>
                           void api
                             .testChannel(ch.id)
@@ -1055,6 +1156,7 @@ export function AdminDashboard({ onBackPublic }: Props) {
                       <button
                         onClick={() =>
                           void api.deleteChannel(ch.id).then(() => {
+                            if (editingChannelId === ch.id) resetChannelForm();
                             notify(`Deleted "${ch.name}"`);
                             return refreshAll();
                           })

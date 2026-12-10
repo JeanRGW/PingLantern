@@ -162,7 +162,7 @@ func TestSchedulerRetriesAndIncidentRecovery(t *testing.T) {
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	m := metrics.New()
-	sched := NewScheduler(st, NewProber(true), notifier.NewDispatcher(st, m, logger), m, logger, 4, 30, []int{30, 14, 7, 1})
+	sched := NewScheduler(st, NewProber(true), notifier.NewDispatcher(st, m, logger, true), m, logger, 4, 30, []int{30, 14, 7, 1})
 
 	// 1st failure: should NOT open incident yet
 	if _, err := sched.CheckNow(ctx, mon.ID); err != nil {

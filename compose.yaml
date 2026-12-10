@@ -10,7 +10,7 @@ services:
     environment:
       PINGLANTERN_ADDR: ":8080"
       PINGLANTERN_DB_PATH: "/data/pinglantern.db"
-      PINGLANTERN_ADMIN_PASSWORD: "${PINGLANTERN_ADMIN_PASSWORD:-change-me-in-production}"
+      PINGLANTERN_ADMIN_PASSWORD: "${PINGLANTERN_ADMIN_PASSWORD:?PINGLANTERN_ADMIN_PASSWORD must be set}"
       PINGLANTERN_PUBLIC_TITLE: "${PINGLANTERN_PUBLIC_TITLE:-PingLantern Status}"
       PINGLANTERN_ALLOW_PRIVATE_IPS: "${PINGLANTERN_ALLOW_PRIVATE_IPS:-false}"
     ports:
@@ -52,7 +52,7 @@ services:
     restart: unless-stopped
     environment:
       GF_SECURITY_ADMIN_USER: "${GRAFANA_USER:-admin}"
-      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_PASSWORD:-admin}"
+      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_PASSWORD:?GRAFANA_PASSWORD must be set}"
       GF_USERS_ALLOW_SIGN_UP: "false"
     volumes:
       - ./deploy/observability/grafana/provisioning:/etc/grafana/provisioning:ro

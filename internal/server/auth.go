@@ -16,23 +16,23 @@ import (
 const sessionCookieName = "pinglantern_session"
 
 func (s *Server) isAuthenticated(r *http.Request) bool {
-	// If no admin password or API token is configured (local dev), allow open access.
+	// Fail closed if no credentials are configured.
 	if s.cfg.AdminPassword == "" && s.cfg.APIToken == "" {
-		return true
+		return false
 	}
 
-	// 1. Check Authorization: Bearer <token>
+	// 1. Check Authorization: Bearer <token> (API token only)
 	if auth := r.Header.Get("Authorization"); strings.HasPrefix(auth, "Bearer ") {
 		token := strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
 		if s.cfg.APIToken != "" && constantTimeEquals(token, s.cfg.APIToken) {
 			return true
 		}
-		if s.cfg.AdminPassword != "" && constantTimeEquals(token, s.cfg.AdminPassword) {
-			return true
-		}
 	}
 
-	// 2. Check signed HttpOnly session cookie
+	// 2. Check signed HttpOnly session cookie (only valid when password auth is enabled)
+	if s.cfg.AdminPassword == "" || len(s.cfg.SessionSecret) == 0 {
+		return false
+	}
 	cookie, err := r.Cookie(sessionCookieName)
 	if err != nil || cookie.Value == "" {
 		return false
@@ -51,6 +51,19 @@ func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	if s.loginLimiter != nil {
+		if allowed, retryAfter := s.loginLimiter.Allow(clientIP(r)); !allowed {
+			w.Header().Set("Retry-After", strconv.Itoa(int(retryAfter.Seconds())+1))
+			writeError(w, http.StatusTooManyRequests, "too many login attempts, please try again later")
+			return
+		}
+	}
+
+	if s.cfg.AdminPassword == "" || len(s.cfg.SessionSecret) == 0 {
+		writeError(w, http.StatusUnauthorized, "password login is disabled")
+		return
+	}
+
 	var body struct {
 		Password string `json:"password"`
 	}
@@ -59,7 +72,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if s.cfg.AdminPassword != "" && !constantTimeEquals(body.Password, s.cfg.AdminPassword) {
+	if !constantTimeEquals(body.Password, s.cfg.AdminPassword) {
 		writeError(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
@@ -93,7 +106,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleAuthMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"authenticated": s.isAuthenticated(r),
-		"auth_required": s.cfg.AdminPassword != "" || s.cfg.APIToken != "",
+		"auth_required": true,
 	})
 }
 
